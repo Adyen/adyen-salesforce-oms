@@ -200,13 +200,39 @@ public with sharing class AdyenPaymentUtility {
         return parseLineItemsData(invoiceLines);
     }
 
-    public static List<LineItem> addCreditMemoData(Id orderSummaryId) {
+    /**
+    * Get the line items for a refund from the credit memos of an order summary
+    *
+    * @param orderSummaryId - order summary the credit memos belong to
+    * @param refundAmount - amount of the refund in minor units
+    * @return line items of the credit memo being refunded, or of all credit memos if it cannot be determined
+    */
+    public static List<LineItem> addCreditMemoData(Id orderSummaryId, Long refundAmount) {
         List<CreditMemoLine> creditMemoLines = [
-            SELECT Product2.Name, CurrencyIsoCode, ChargeAmount, ChargeTaxAmount, ChargeAmountWithTax
+            SELECT Product2.Name, CurrencyIsoCode, ChargeAmount, ChargeTaxAmount, ChargeAmountWithTax, CreditMemoId, CreditMemo.Balance
             FROM CreditMemoLine
             WHERE Type = 'Charge' AND CreditMemo.ReferenceEntityId = :orderSummaryId
         ];
-        return parseLineItemsData(creditMemoLines);
+        return getRefundLineItems(creditMemoLines, refundAmount);
+    }
+
+    // The refund request has no credit memo id: use the only credit memo with a balance left, if its lines add up to the refund amount
+    @TestVisible
+    private static List<LineItem> getRefundLineItems(List<CreditMemoLine> creditMemoLines, Long refundAmount) {
+        List<CreditMemoLine> openLines = new List<CreditMemoLine>();
+        Set<Id> openCreditMemoIds = new Set<Id>();
+        for (CreditMemoLine creditMemoLine : creditMemoLines) {
+            if (creditMemoLine.CreditMemo.Balance != 0) {
+                openLines.add(creditMemoLine);
+                openCreditMemoIds.add(creditMemoLine.CreditMemoId);
+            }
+        }
+        List<LineItem> openLineItems = parseLineItemsData(openLines);
+        Long openAmount = 0;
+        for (LineItem openLineItem : openLineItems) {
+            openAmount += openLineItem.amountIncludingTax;
+        }
+        return openCreditMemoIds.size() == 1 && openAmount == refundAmount ? openLineItems : parseLineItemsData(creditMemoLines);
     }
 
     private static List<LineItem> parseLineItemsData(List<SObject> lineItemRecords) {

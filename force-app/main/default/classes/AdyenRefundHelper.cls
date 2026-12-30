@@ -57,7 +57,7 @@ public with sharing class AdyenRefundHelper {
         }
         // Line items required for partial refunds for Open Invoice methods
         if (AdyenPaymentUtility.isOpenInvoicePayment(payment)) {
-            modRequest.setLineItems(AdyenPaymentUtility.addCreditMemoData(payment.OrderPaymentSummary.OrderSummaryId));
+            modRequest.setLineItems(AdyenPaymentUtility.addCreditMemoData(payment.OrderPaymentSummary.OrderSummary.Id, modRequest.getAmount().value));
         }
 
         return modRequest;
