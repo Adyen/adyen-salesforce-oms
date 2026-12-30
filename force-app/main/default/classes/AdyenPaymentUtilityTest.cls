@@ -85,7 +85,7 @@ private class AdyenPaymentUtilityTest {
         createCreditMemoAndRelatedRecords(orderPaySum.OrderSummaryId);
 
         Test.startTest();
-        List<LineItem> lineItems = AdyenPaymentUtility.addCreditMemoData(orderPaySum.OrderSummaryId);
+        List<LineItem> lineItems = AdyenPaymentUtility.addCreditMemoData(orderPaySum.OrderSummaryId, (productPrice+taxValue)*100);
         Test.stopTest();
 
         Assert.areEqual(1, lineItems.size());
@@ -93,6 +93,35 @@ private class AdyenPaymentUtilityTest {
         Assert.areEqual(Integer.valueOf(percentage*10000), lineItems[0].taxPercentage);
         Assert.areEqual(productPrice*100, lineItems[0].amountExcludingTax);
         Assert.areEqual((productPrice+taxValue)*100, lineItems[0].amountIncludingTax);
+    }
+
+    @IsTest
+    static void getRefundLineItemsSecondRefundTest() {
+        // Given a refunded credit memo and an open one with two lines
+        List<CreditMemoLine> creditMemoLines = new List<CreditMemoLine>{
+            createCreditMemoLine(1, 0, 120), createCreditMemoLine(2, 12, 7), createCreditMemoLine(2, 12, 5)
+        };
+
+        // When
+        List<LineItem> lineItems = AdyenPaymentUtility.getRefundLineItems(creditMemoLines, 1200);
+
+        // Then
+        Assert.areEqual(2, lineItems.size());
+        Assert.areEqual(700, lineItems[0].amountIncludingTax);
+        Assert.areEqual(500, lineItems[1].amountIncludingTax);
+    }
+
+    @IsTest
+    static void getRefundLineItemsUndecidedTest() {
+        // Given
+        List<CreditMemoLine> oneOpen = new List<CreditMemoLine>{createCreditMemoLine(1, 0, 120), createCreditMemoLine(2, 12, 12)};
+        List<CreditMemoLine> twoOpen = new List<CreditMemoLine>{createCreditMemoLine(1, 0, 120), createCreditMemoLine(2, 7, 7), createCreditMemoLine(3, 5, 5)};
+        List<CreditMemoLine> noneOpen = new List<CreditMemoLine>{createCreditMemoLine(1, 0, 120), createCreditMemoLine(2, 0, 12)};
+
+        // Then all lines are returned
+        Assert.areEqual(2, AdyenPaymentUtility.getRefundLineItems(oneOpen, 1000).size(), 'refund amount differs from the credit memo');
+        Assert.areEqual(3, AdyenPaymentUtility.getRefundLineItems(twoOpen, 1200).size(), 'two credit memos have a balance left');
+        Assert.areEqual(2, AdyenPaymentUtility.getRefundLineItems(noneOpen, 1200).size(), 'no credit memo has a balance left');
     }
 
     @IsTest(SeeAllData=true) // for ConnectApi use only
@@ -221,6 +250,20 @@ private class AdyenPaymentUtilityTest {
         Id fulfillmentOrderId = TestDataFactory.createFulfillmentOrder(orderPaymentSummary.OrderSummaryId)[0];
         TestDataFactory.createInvoiceAndLineItems(fulfillmentOrderId);
         return orderPaymentSummary;
+    }
+
+    // Credit memo amounts are read only, so the record is built from JSON
+    private static CreditMemoLine createCreditMemoLine(Integer creditMemoNumber, Decimal balance, Decimal amount) {
+        String creditMemoId = CreditMemo.SObjectType.getDescribe().getKeyPrefix() + String.valueOf(creditMemoNumber).leftPad(12, '0');
+        return (CreditMemoLine)JSON.deserialize(JSON.serialize(new Map<String, Object>{
+            'CurrencyIsoCode' => TestDataFactory.ACTIVE_CURRENCY,
+            'ChargeAmount' => amount,
+            'ChargeTaxAmount' => 0,
+            'ChargeAmountWithTax' => amount,
+            'CreditMemoId' => creditMemoId,
+            'CreditMemo' => new Map<String, Object>{'attributes' => new Map<String, String>{'type' => 'CreditMemo'}, 'Id' => creditMemoId, 'Balance' => balance},
+            'Product2' => new Map<String, Object>{'attributes' => new Map<String, String>{'type' => 'Product2'}, 'Name' => 'Test Product'}
+        }), CreditMemoLine.class);
     }
 
     private static Id createCreditMemoAndRelatedRecords(Id orderSummaryId) {
